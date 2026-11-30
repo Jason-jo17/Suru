@@ -150,6 +150,7 @@ and `.gitignore` already excludes it.
 | `AUTH_USERNAME`, `AUTH_PASSWORD`, `AUTH_SECRET` | required in production — see Going live |
 | `LAYA_API_KEY` | your AutoExtract key (`bpl_...`). Server-side only — it is never sent to client code. **Leaving it empty is supported**: the pipeline runs end to end and every candidate lands `unscored`, visible in the UI and still in the human queue. |
 | `LAYA_BASE_URL` | defaults to `https://autoextract.theboringpeople.in/api/laya` |
+| `EXPORT_API_KEY` | optional. Opens `GET /api/export/candidates?since=<iso>` (header `x-export-key`) for the ShuruKar platform's onboarding prefill: registration fields by field id and the latest assessment's band and labels. 16+ characters; empty keeps it closed. Phone and email are not stored at intake, so they are not exported. |
 | `OPENROUTER_API_KEY` | read by nothing yet — see below |
 
 ### Notes on the image

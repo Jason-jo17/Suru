@@ -33,6 +33,7 @@ export async function middleware(request: NextRequest) {
   return NextResponse.redirect(login)
 }
 
+// /api/export/candidates has its own key (x-export-key, EXPORT_API_KEY) for the ShuruKar platform, not a reviewer session.
 export const config = {
-  matcher: ['/((?!login|api/auth|api/health|_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!login|api/auth|api/health|api/export/candidates|_next/static|_next/image|favicon.ico).*)'],
 }
