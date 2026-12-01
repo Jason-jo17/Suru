@@ -2,6 +2,7 @@ import { prisma } from '../db'
 import type { Candidate } from '@prisma/client'
 import { assertAllMapped, extractMeta, normalizeRecord } from './fieldMap'
 import { seedBankFromAnswers, upsertSeedBankRecord } from '../seedbank'
+import { normalizeEmail, toE164 } from './contact'
 import {
   detectLanguage,
   normalizeAnswerValues,
@@ -75,6 +76,19 @@ export async function ingestCandidate(
     update: profile,
     create: { externalId, ...profile },
   })
+
+  // Contact details go to their own table, never beside the answers: the
+  // dossier is built from RawResponse and must not carry a phone or email.
+  // A re-import without them leaves what is stored alone.
+  const phone = toE164(meta.contact_phone)
+  const email = normalizeEmail(meta.contact_email)
+  if (phone || email) {
+    await prisma.candidateContact.upsert({
+      where: { candidateId: candidate.id },
+      update: { phone, email },
+      create: { candidateId: candidate.id, phone, email },
+    })
+  }
 
   // Raw answers are replaced wholesale, so a re-import of a corrected export
   // cannot leave a stale answer behind beside the new one.

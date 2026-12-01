@@ -9,7 +9,7 @@ import { prisma } from '../src/lib/db'
  *
  *   npm run snapshot:export -- snapshots/cohort.json
  *
- * The file holds founders' names and answers. It is gitignored; move it the way
+ * The file holds founders' names, answers, phone numbers and emails. It is gitignored; move it the way
  * you would move the database itself.
  */
 async function main() {
@@ -20,6 +20,7 @@ async function main() {
     exportedAt: new Date().toISOString(),
     candidates: await prisma.candidate.findMany(),
     rawResponses: await prisma.rawResponse.findMany(),
+    contacts: await prisma.candidateContact.findMany(),
     seedBankRecords: await prisma.seedBankRecord.findMany(),
     dossiers: await prisma.dossier.findMany(),
     layaRuns: await prisma.layaRun.findMany(),

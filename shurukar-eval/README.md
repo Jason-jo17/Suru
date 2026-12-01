@@ -65,7 +65,7 @@ overwrite an answered one with an empty one.
 | Q27 / Q36 "help reach customers" | `access_route` | channel options |
 | Q35 competitors | `alternatives_today` | |
 | Q20 / Q29 photos, Q38 deck | `media_links`, `pitch_document` | stored, never sent — Laya reads text only |
-| Phone, email | — | never stored |
+| Phone, email | — | stored apart in `CandidateContact` (E.164, lower-case); never in a dossier or sent to Laya. Read only by the platform export |
 
 Option answers keep only their English half (the form's own label). Language
 is read off the founder's free text, since the form records none.
@@ -150,7 +150,41 @@ and `.gitignore` already excludes it.
 | `AUTH_USERNAME`, `AUTH_PASSWORD`, `AUTH_SECRET` | required in production — see Going live |
 | `LAYA_API_KEY` | your AutoExtract key (`bpl_...`). Server-side only — it is never sent to client code. **Leaving it empty is supported**: the pipeline runs end to end and every candidate lands `unscored`, visible in the UI and still in the human queue. |
 | `LAYA_BASE_URL` | defaults to `https://autoextract.theboringpeople.in/api/laya` |
-| `EXPORT_API_KEY` | optional. Opens `GET /api/export/candidates?since=<iso>` (header `x-export-key`) for the ShuruKar platform's onboarding prefill: registration fields by field id and the latest assessment's band and labels. 16+ characters; empty keeps it closed. Phone and email are not stored at intake, so they are not exported. |
+| `EXPORT_API_KEY` | optional. Opens the platform export (below) for ShuruKar. 16+ characters (`openssl rand -hex 32`); empty keeps it closed. ShuruKar holds the same value as `SURU_EXPORT_KEY`. |
+
+## Platform export
+
+`GET /api/export/candidates`, header `x-export-key: <EXPORT_API_KEY>`. For the
+ShuruKar platform's onboarding prefill and track recommendation.
+
+| Parameter | |
+|---|---|
+| `since` | ISO 8601. Records changed after it. Default: all |
+| `cursor` | The `next` of the previous page. Takes the place of `since` |
+| `limit` | 1-500, default 500 |
+
+Returns `{ candidates, next, nextSince }`, oldest change first. Follow `next`
+until it is null, then store `nextSince` as the next run's `since`.
+
+- Only registrations with `consentAt` set are exported. The ShuruKar form has
+  no consent column, so the importer reads one only from a `consent` /
+  `consent_at` column.
+- A record's `updated_at` moves on re-ingest, a new assessment and a reviewer
+  decision. Its `id` never changes.
+- Each record: `id`, `external_id`, `updated_at`, `consent_at`, `language`,
+  `contact` (`name`, `phone`, `email`, `phone_verified_at`, `email_verified_at`),
+  `answers` (every field id but `name`, null when unanswered), `assessment`
+  (`scenario`, `band`, `labels`, `flags`, `needs_human`, `explanation`,
+  `scored_at`, `distiller_version`, `question_set_version`, or null) and
+  `review` (`decision`, `reviewed_at`, or null). No reviewer notes, dossiers,
+  prompts or scores beyond these.
+- 30 requests a minute per address; 10 wrong keys in 15 minutes locks the
+  address out. Wrong or missing key: 401.
+
+Phone and email are stored only for registrations ingested since contacts were
+kept. To fill them for an existing cohort, re-run `npm run ingest` on the
+original registration CSV: it upserts by registration id and leaves the
+assessments alone.
 | `OPENROUTER_API_KEY` | read by nothing yet — see below |
 
 ### Notes on the image

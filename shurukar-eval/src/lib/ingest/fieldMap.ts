@@ -59,9 +59,9 @@ export const META_COLUMNS = new Set([
   'consent_at',
   'timestamp',
   '_expected',
-  // Contact details and form bookkeeping. Mapped so the import does not stop on
-  // them, and never stored: nothing about reaching a founder belongs beside
-  // their answers.
+  // Contact details and form bookkeeping. Never stored beside the answers:
+  // phone and email go to CandidateContact (ingest.ts), which only the platform
+  // export reads.
   'contact_phone',
   'contact_email',
   'form_status',

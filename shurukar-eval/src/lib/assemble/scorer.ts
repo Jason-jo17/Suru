@@ -478,6 +478,8 @@ export async function assembleAssessment(layaRunId: string): Promise<Assessment>
         distillerVersion: layaRun.dossier.distillerVersion,
       },
     }),
+    // A new assessment is a change the platform export must pick up.
+    prisma.candidate.update({ where: { id: candidateId }, data: { updatedAt: new Date() } }),
   ])
 
   return created
