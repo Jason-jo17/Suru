@@ -185,6 +185,21 @@ Phone and email are stored only for registrations ingested since contacts were
 kept. To fill them for an existing cohort, re-run `npm run ingest` on the
 original registration CSV: it upserts by registration id and leaves the
 assessments alone.
+
+## Track recommendations
+
+The candidates page shows, for the current filters, how many founders the
+programme's recommender puts in Track A (Shuruaat), B (Udaan, with a suggested
+entry lane 1–3) and C (Vistaar), and how many need a person. Each tile filters
+the list; "Download track CSV" exports the same rows
+(`/api/export?…&view=tracks`, reviewer sign-in). The rules are those of the
+evaluation and track recommendation spec, in `src/lib/recommend/track.ts` and
+tested in `test/trackRecommendation.test.ts`. It combines the registration answers (stage, paying customers, team) with the
+scenario Laya scored. The Runway 36 game makes its own recommendation on the
+game's side.
+
+Track C needs proof of revenue, which the registration does not ask for, so no
+one is put in C from the registration alone.
 | `OPENROUTER_API_KEY` | read by nothing yet — see below |
 
 ### Notes on the image

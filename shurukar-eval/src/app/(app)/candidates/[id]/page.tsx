@@ -8,6 +8,7 @@ import { prisma } from '@/lib/db'
 import { LABEL_PHRASES } from '@/lib/assemble/labels'
 import { reviewExtras, reviewFits } from '@/lib/assemble/review'
 import { personaLabel, stageLabel } from '@/lib/query'
+import { TRACK_INFO, engineSummary, recommendForCandidate, trackLabel } from '@/lib/recommend/track'
 import type { LayaAnswers } from '@/lib/laya/client'
 import type { Scenario } from '@/lib/route'
 
@@ -72,6 +73,11 @@ export default async function CandidateDetail(props: { params: Promise<{ id: str
   }
   const seedMissing = parseJson<string[]>(candidate.seedBank?.missingFields, [])
   const founderName = candidate.responses.find((r) => r.fieldId === 'name')?.value?.trim() || null
+  const rec = recommendForCandidate({
+    declaredStage: candidate.declaredStage,
+    answers: Object.fromEntries(candidate.responses.map((r) => [r.fieldId, r.value])),
+    assessment: asm ? { band: asm.band, scenario: asm.scenario, confidence: asm.confidence, needsHuman: asm.needsHuman } : null,
+  })
 
   return (
     <div className="min-h-screen text-ink px-4 py-6 md:px-10 md:py-10">
@@ -218,6 +224,46 @@ export default async function CandidateDetail(props: { params: Promise<{ id: str
             </div>
           )}
         </header>
+
+        {/* 1b — track recommendation */}
+        <section className="bg-surface border border-line rounded-card shadow-card p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Recommended track</p>
+              <h2 className="font-display text-2xl font-semibold mt-1">{trackLabel(rec.track)}</h2>
+              {rec.track && <p className="text-sm text-ink-3 mt-0.5">{TRACK_INFO[rec.track].forWhom}</p>}
+            </div>
+            <div className="text-right text-sm">
+              {rec.track && <p className="font-semibold">{Math.round(rec.confidence * 100)}% confidence</p>}
+              {rec.udaanLane && <p className="text-ink-2">Suggested Udaan lane {rec.udaanLane}</p>}
+              {rec.needsHuman && <p className="text-indigo-700">Needs a person</p>}
+            </div>
+          </div>
+          {(rec.reasons.length > 0 || rec.notes.length > 0 || rec.conflicts.length > 0) && (
+            <ul className="mt-3 space-y-1 text-sm">
+              {[...rec.reasons, ...rec.notes].map((r) => (
+                <li key={r} className="text-ink-2">• {r}</li>
+              ))}
+              {rec.conflicts.map((c) => (
+                <li key={c} className="text-indigo-800">• {c}</li>
+              ))}
+            </ul>
+          )}
+          <table className="mt-4 w-full text-sm border-t border-line">
+            <tbody>
+              {rec.engines.map((e) => (
+                <tr key={e.engine} className="border-b border-line align-top">
+                  <td className="py-2 pr-3 font-mono text-xs text-ink-3 whitespace-nowrap">{e.engine}</td>
+                  <td className="py-2 pr-3 whitespace-nowrap font-semibold">{engineSummary(e)}</td>
+                  <td className="py-2 text-ink-3 text-xs">{e.explanation.join(' ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-[11px] text-ink-4 mt-2">
+            A suggestion from the programme&apos;s recommender, not a decision: the reviewer accepts or overrides it.
+          </p>
+        </section>
 
         {/* 2 — the three fits */}
         <section className="flex flex-col gap-2">

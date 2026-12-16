@@ -1,6 +1,13 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from './db'
 import { BANDS, FIT_LABELS, type Band, type Fit } from './assemble/labels'
+import {
+  RECOMMENDER_FIELDS,
+  TRACK_INFO,
+  engineSummary,
+  recommendForCandidate,
+  type CandidateRecommendation,
+} from './recommend/track'
 
 /**
  * One filter vocabulary, shared by the list screen and the CSV export.
@@ -34,6 +41,8 @@ export interface Filters {
   smMax?: number
   confidenceMin?: number
   questionSetVersion?: string
+  /** Recommended track: A | B | C, or human (needs a person) | none (no recommendation). Applied in memory. */
+  track?: string
   sort?: string
   page?: number
   perPage?: number
@@ -138,6 +147,7 @@ export function parseFilters(params: Record<string, string | string[] | undefine
     smMax: num(one('smMax')),
     confidenceMin: num(one('confidenceMin')),
     questionSetVersion: one('questionSetVersion'),
+    track: one('track'),
     sort: one('sort') ?? 'date_desc',
     page: num(one('page')) ?? 1,
     perPage: num(one('perPage')) ?? DEFAULT_PER_PAGE,
@@ -173,6 +183,7 @@ export function toSearchParams(filters: Filters): URLSearchParams {
   set('smMin', filters.smMin)
   set('smMax', filters.smMax)
   set('confidenceMin', filters.confidenceMin)
+  set('track', filters.track)
   set('questionSetVersion', filters.questionSetVersion)
   if (filters.sort && filters.sort !== 'date_desc') params.set('sort', filters.sort)
   if (filters.page && filters.page > 1) params.set('page', String(filters.page))
@@ -329,7 +340,7 @@ export interface CandidateRow {
   declaredStage: string
   language: string
   createdAt: Date
-  responses?: Array<{ value: string }>
+  responses?: Array<{ fieldId?: string; value: string }>
   assessments: Array<{
     band: string
     scenario: string | null
@@ -379,14 +390,16 @@ export const CANDIDATE_INCLUDE = {
     take: 1,
   },
   seedBank: true,
-  // The founder's name, for reviewers. It never reaches Laya: the distiller
-  // drops it before the dossier is built.
-  responses: { where: { fieldId: 'name' }, select: { value: true }, take: 1 },
+  // The founder's name, for reviewers (it never reaches Laya: the distiller
+  // drops it before the dossier is built), and the few answers the track
+  // recommender reads.
+  responses: { where: { fieldId: { in: [...RECOMMENDER_FIELDS] } }, select: { fieldId: true, value: true } },
 } satisfies Prisma.CandidateInclude
 
 /** The founder's name as they typed it, or null when the export had none. */
-export function candidateName(row: { responses?: Array<{ value: string }> }): string | null {
-  const v = row.responses?.[0]?.value?.trim()
+export function candidateName(row: { responses?: Array<{ fieldId?: string; value: string }> }): string | null {
+  const r = row.responses?.find((x) => (x.fieldId ?? 'name') === 'name')
+  const v = r?.value?.trim()
   return v ? v : null
 }
 
@@ -435,6 +448,34 @@ export async function withinBandRanks(
   return out
 }
 
+/** The track recommendation for one list row, from its answers and latest assessment. */
+export function recommendationFor(row: CandidateRow): CandidateRecommendation {
+  const answers: Record<string, string> = {}
+  for (const r of row.responses ?? []) if (r.fieldId) answers[r.fieldId] = r.value
+  const a = row.assessments[0]
+  return recommendForCandidate({
+    declaredStage: row.declaredStage,
+    answers,
+    assessment: a ? { band: a.band, scenario: a.scenario, confidence: a.confidence, needsHuman: a.needsHuman } : null,
+  })
+}
+
+/** Does a row match the `track` filter? */
+export function matchesTrack(rec: CandidateRecommendation, track: string | undefined): boolean {
+  if (!track) return true
+  if (track === 'human') return rec.needsHuman
+  if (track === 'none') return rec.track === null
+  return rec.track === track
+}
+
+export const TRACK_FILTERS = [
+  { value: 'A', label: `Track A · ${TRACK_INFO.A.name}` },
+  { value: 'B', label: `Track B · ${TRACK_INFO.B.name}` },
+  { value: 'C', label: `Track C · ${TRACK_INFO.C.name}` },
+  { value: 'human', label: 'Needs a person' },
+  { value: 'none', label: 'No recommendation' },
+]
+
 const CSV_COLUMNS = [
   'external_id',
   'name',
@@ -461,12 +502,35 @@ const CSV_COLUMNS = [
   'reviewer_note',
   'question_set_version',
   'model_checkpoint',
+  'recommended_track',
+  'track_name',
+  'track_confidence',
+  'track_needs_human',
+  'udaan_lane',
+  'track_reasons',
+  'track_conflicts',
+  'engine_self_assessment',
+  'engine_suru_laya',
+  'engine_runway36',
 ]
 
 function cell(value: unknown): string {
   if (value === null || value === undefined) return ''
   const s = String(value)
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+function trackCells(rec: CandidateRecommendation): unknown[] {
+  return [
+    rec.track ?? '',
+    rec.track ? TRACK_INFO[rec.track].name : '',
+    rec.track ? rec.confidence : '',
+    rec.needsHuman ? 'yes' : 'no',
+    rec.udaanLane ?? '',
+    [...rec.reasons, ...rec.notes].join(' | '),
+    rec.conflicts.join(' | '),
+    ...rec.engines.map(engineSummary),
+  ]
 }
 
 /** CSV of exactly the rows handed in — the same rows the filter returned. */
@@ -507,12 +571,85 @@ export function toCsv(rows: CandidateRow[]): string {
         a?.reviewerNote,
         a?.questionSetVersion,
         a?.modelCheckpoint,
+        ...trackCells(recommendationFor(row)),
       ]
         .map(cell)
         .join(','),
     )
   }
   return `${lines.join('\n')}\n`
+}
+
+const TRACK_CSV_COLUMNS = [
+  'recommended_track',
+  'track_name',
+  'track_confidence',
+  'needs_human',
+  'udaan_lane',
+  'external_id',
+  'name',
+  'state',
+  'district',
+  'block',
+  'declared_stage',
+  'paying_customers',
+  'team_size',
+  'laya_band',
+  'laya_question_set',
+  'reasons',
+  'conflicts',
+  'engine_self_assessment',
+  'engine_suru_laya',
+  'engine_runway36',
+  'reviewer_decision',
+]
+
+const TRACK_SORT: Record<string, number> = { A: 0, B: 1, C: 2 }
+
+/**
+ * The track recommendations for the rows handed in, grouped by track (A, B, C,
+ * then no recommendation), with the ones that need a person first in each group.
+ */
+export function toTrackCsv(rows: CandidateRow[]): string {
+  const withRec = rows.map((row) => ({ row, rec: recommendationFor(row) }))
+  withRec.sort(
+    (x, y) =>
+      (x.rec.track ? TRACK_SORT[x.rec.track] : 9) - (y.rec.track ? TRACK_SORT[y.rec.track] : 9) ||
+      Number(y.rec.needsHuman) - Number(x.rec.needsHuman) ||
+      y.rec.confidence - x.rec.confidence,
+  )
+  const lines = [TRACK_CSV_COLUMNS.join(',')]
+  for (const { row, rec } of withRec) {
+    const a = row.assessments[0]
+    const ans = (f: string) => row.responses?.find((r) => r.fieldId === f)?.value ?? ''
+    lines.push(
+      [
+        rec.track ?? '',
+        rec.track ? TRACK_INFO[rec.track].name : 'No recommendation',
+        rec.track ? rec.confidence : '',
+        rec.needsHuman ? 'yes' : 'no',
+        rec.udaanLane ?? '',
+        row.externalId,
+        candidateName(row),
+        row.state,
+        row.district,
+        row.block,
+        row.declaredStage,
+        ans('paying_customers'),
+        ans('team_size'),
+        a?.band ?? 'not assessed',
+        a?.scenario ?? '',
+        [...rec.reasons, ...rec.notes].join(' | '),
+        rec.conflicts.join(' | '),
+        ...rec.engines.map(engineSummary),
+        a?.reviewerDecision ?? 'unreviewed',
+      ]
+        .map(cell)
+        .join(','),
+    )
+  }
+  // A byte-order mark so Excel opens the Hindi names as UTF-8.
+  return `\uFEFF${lines.join('\n')}\n`
 }
 
 export { BANDS, FIT_LABELS }
