@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const back = (error: string) => {
     const url = new URL('/login', request.url)
     url.searchParams.set('error', error)
-    if (next !== '/candidates') url.searchParams.set('next', next)
+    if (next !== '/founders') url.searchParams.set('next', next)
     return NextResponse.redirect(url, 303)
   }
   if (!config) return back('not_configured')

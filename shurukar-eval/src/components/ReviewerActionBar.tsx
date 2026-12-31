@@ -6,9 +6,13 @@ import {
   updateReviewerDecision,
   type ReviewerDecision,
 } from '@/actions/reviewerAction'
+import { saveGameFounderDecision, saveGameFounderNote } from '@/actions/founderReviewAction'
 
 interface Props {
-  candidateId: string
+  /** a registration: the decision is kept on its latest assessment */
+  candidateId?: string
+  /** a founder only in the game: the decision is kept by phone number */
+  phone?: string
   currentDecision: string | null
   currentNote: string | null
   reviewedBy: string | null
@@ -36,8 +40,12 @@ const OPTIONS: Array<{ value: ReviewerDecision; label: string; key: string; tone
   },
 ]
 
+/** Reviewers type their name once per browser; every decision after carries it. */
+const NAME_KEY = 'shurukar.reviewerName'
+
 export default function ReviewerActionBar({
   candidateId,
+  phone,
   currentDecision,
   currentNote,
   reviewedBy,
@@ -50,29 +58,59 @@ export default function ReviewerActionBar({
   const [pending, setPending] = useState(false)
   const noteRef = useRef<HTMLTextAreaElement>(null)
 
+  useEffect(() => {
+    if (who) return
+    try {
+      const saved = window.localStorage.getItem(NAME_KEY)
+      if (saved) setWho(saved)
+    } catch {
+      // storage blocked: the field stays empty
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const rememberName = (name: string) => {
+    try {
+      if (name.trim()) window.localStorage.setItem(NAME_KEY, name.trim())
+    } catch {
+      // storage blocked: nothing to remember
+    }
+  }
+
+  const decide = useCallback(
+    (value: ReviewerDecision | null) =>
+      candidateId
+        ? updateReviewerDecision(candidateId, value, note, who)
+        : saveGameFounderDecision(phone ?? '', value, note, who),
+    [candidateId, phone, note, who],
+  )
+
   const act = useCallback(
     async (value: ReviewerDecision) => {
       setPending(true)
       setStatus(null)
-      const result = await updateReviewerDecision(candidateId, value, note, who)
+      const result = await decide(value)
       setPending(false)
       if (result.success) {
+        rememberName(who)
         setDecision(value)
         setStatus(`Recorded "${value.replace('_', ' ')}".`)
       } else {
         setStatus(result.error ?? 'Could not record the decision.')
       }
     },
-    [candidateId, note, who],
+    [decide, who],
   )
 
   const onlyNote = useCallback(async () => {
     setPending(true)
     setStatus(null)
-    const result = await saveReviewerNote(candidateId, note, who)
+    const result = candidateId
+      ? await saveReviewerNote(candidateId, note, who)
+      : await saveGameFounderNote(phone ?? '', note, who)
     setPending(false)
+    if (result.success) rememberName(who)
     setStatus(result.success ? 'Note saved.' : (result.error ?? 'Could not save the note.'))
-  }, [candidateId, note, who])
+  }, [candidateId, phone, note, who])
 
   // A reviewer doing 200 of these will not use a mouse.
   useEffect(() => {
@@ -103,8 +141,9 @@ export default function ReviewerActionBar({
         <div>
           <h3 className="font-display text-lg font-semibold">Reviewer decision</h3>
           <p className="text-[11px] text-ink-3 mt-0.5">
-            This is the calibration set — thresholds are set by comparing these calls against the
-            model&apos;s bands.
+            {candidateId
+              ? 'This is the calibration set — thresholds are set by comparing these calls against the model\u2019s bands.'
+              : 'Only in the game, so Laya has not scored them. This decision is kept with their phone number.'}
           </p>
         </div>
         {decision && (
@@ -149,6 +188,7 @@ export default function ReviewerActionBar({
         <input
           value={who}
           onChange={(e) => setWho(e.target.value)}
+          aria-label="Your name"
           placeholder="your name"
           className="bg-canvas border border-line rounded px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-4 focus:outline-none focus:border-indigo-400"
         />
@@ -166,7 +206,7 @@ export default function ReviewerActionBar({
             disabled={pending}
             onClick={async () => {
               setPending(true)
-              const result = await updateReviewerDecision(candidateId, null, note, who)
+              const result = await decide(null)
               setPending(false)
               if (result.success) {
                 setDecision(null)

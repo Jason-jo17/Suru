@@ -152,3 +152,18 @@ model Assessment {
   @@index([isLatest])
   @@index([band, composite])
 }
+
+/// A reviewer's call on a founder who is only in the Runway 36 game (no
+/// registration here, so no assessment to hold it). Keyed by phone number in
+/// E.164, the key the founders view matches the two sides on. A founder with a
+/// registration keeps their decision on the assessment, where the platform
+/// export reads it.
+model FounderReview {
+  phone      String    @id
+  decision   String? // advance | hold | needs_info | null
+  note       String?
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @default(now()) @updatedAt
+}

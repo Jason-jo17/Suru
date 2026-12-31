@@ -102,6 +102,6 @@ export async function verifySessionToken(
 
 /** Only same-site paths may be redirect targets after sign-in. */
 export function safeNextPath(next: string | null | undefined): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/candidates'
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/founders'
   return next
 }
