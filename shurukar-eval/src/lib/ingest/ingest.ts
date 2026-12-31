@@ -3,6 +3,7 @@ import type { Candidate } from '@prisma/client'
 import { assertAllMapped, extractMeta, normalizeRecord } from './fieldMap'
 import { seedBankFromAnswers, upsertSeedBankRecord } from '../seedbank'
 import { normalizeEmail, toE164 } from './contact'
+import { consentFrom } from './consent'
 import {
   detectLanguage,
   normalizeAnswerValues,
@@ -54,8 +55,9 @@ export async function ingestCandidate(
     answers.prior_venture_closed = 'yes — started something before, it is closed now'
   }
 
-  const consentRaw = (meta.consent_at || '').trim()
-  const consentAt = consentRaw ? new Date(consentRaw) : null
+  // A submitted form is consent (consent.ts). A row without consent never takes
+  // back one already stored: an older or partial re-export must not un-share a founder.
+  const consentAt = consentFrom(meta)
   const pin = answers.pin_code?.trim()
 
   const profile = {
@@ -68,13 +70,12 @@ export async function ingestCandidate(
     declaredStage: stageSlug(answers.declared_stage),
     language:
       (meta.language || '').trim().toLowerCase() || detectLanguage(answers),
-    consentAt: consentAt && !Number.isNaN(consentAt.getTime()) ? consentAt : null,
   }
 
   const candidate = await prisma.candidate.upsert({
     where: { externalId },
-    update: profile,
-    create: { externalId, ...profile },
+    update: consentAt ? { ...profile, consentAt } : profile,
+    create: { externalId, ...profile, consentAt },
   })
 
   // Contact details go to their own table, never beside the answers: the
