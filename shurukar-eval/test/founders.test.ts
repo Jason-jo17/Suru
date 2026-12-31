@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { formatPhone, phoneFromSlug, phoneKey, phoneSlug } from '../src/lib/founders/phone'
 import { countFounders, filterFounders, mergeFounders, parseFounderFilters, type RegistrationFounder } from '../src/lib/founders/merge'
-import { FOUNDERS_CSV_HEADER, csvCell, foundersToCsv, istTime } from '../src/lib/founders/csv'
+import { FOUNDERS_CSV_HEADER, TEAM_CSV_HEADER, csvCell, foundersToCsv, istTime, teamCsv } from '../src/lib/founders/csv'
 import type { GameFounder } from '../src/lib/game/client'
 
 let passed = 0
@@ -107,8 +107,10 @@ test('filters: source, review, state, track, game status, search by name, busine
 
 test('filters from the address bar: unknown values are dropped', () => {
   assert.deepEqual(parseFounderFilters({ source: 'game', review: 'nope', track: 'B', q: '  asha ', sort: 'x', game: ['sent', 'closed'] }), {
-    q: 'asha', source: 'game', review: undefined, state: undefined, track: 'B', game: 'sent', sort: undefined,
+    q: 'asha', source: 'game', review: undefined, state: undefined, track: 'B', game: 'sent', sort: undefined, view: undefined,
   })
+  assert.equal(parseFounderFilters({ view: 'team' }).view, 'team')
+  assert.equal(parseFounderFilters({ view: 'other' }).view, undefined)
 })
 
 test('CSV: byte-order mark, CRLF, every row the header\'s width, Indian time, no formulas', () => {
@@ -126,6 +128,19 @@ test('CSV: byte-order mark, CRLF, every row the header\'s width, Indian time, no
   assert.equal(istTime(null), '')
   assert.equal(csvCell('+919800000001'), '"+919800000001"')
   assert.equal(csvCell('-x'), `"'-x"`)
+})
+
+test('team CSV: the eight things the team asked for, blank where a registration has no game', () => {
+  const rows = mergeFounders([game(), game({ name: 'Ravi', phone: '+919800000002', phasesDone: null, phasesTotal: null })], [reg({ candidateId: 'c2', name: 'Sita', phone: '9800000003' })])
+  const csv = teamCsv(filterFounders(rows, { sort: 'name' }))
+  assert.ok(csv.startsWith('\uFEFF"Name","Number","Email","Business name","Type of business","Signed up (IST)","Stages completed","District","State"\r\n'))
+  const lines = csv.slice(1).trimEnd().split('\r\n')
+  assert.equal(lines.length, 4)
+  for (const l of lines) assert.equal(l.split('","').length, TEAM_CSV_HEADER.length)
+  assert.equal(lines[1], '"Asha Devi","+919800000001","","Kheti","Sells to people (B2C)","2026-12-05 14:30","3 of 8","Patna","Bihar"')
+  assert.ok(lines[2].startsWith('"Ravi","+919800000002",'))
+  assert.ok(lines[2].includes('"Sells to people (B2C)","2026-12-05 14:30","","Patna"'))
+  assert.equal(lines[3], '"Sita","+919800000003","asha@example.in","","","2026-11-01 14:30","","Gaya","Bihar"')
 })
 
 console.log(`\n${passed} passed`)

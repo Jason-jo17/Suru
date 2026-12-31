@@ -47,3 +47,22 @@ export function foundersToCsv(rows: Founder[]): string {
   })
   return '\uFEFF' + [FOUNDERS_CSV_HEADER, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }
+
+/** The eight things the team asked for, in their order; place is split so a spreadsheet can filter by state. */
+export const TEAM_CSV_HEADER = [
+  'Name', 'Number', 'Email', 'Business name', 'Type of business', 'Signed up (IST)', 'Stages completed', 'District', 'State',
+]
+
+/** "3 of 5", or blank when they have not started a game. */
+export function stagesDone(f: Founder): string {
+  const g = f.game
+  return g && g.phasesDone != null ? `${g.phasesDone} of ${g.phasesTotal}` : ''
+}
+
+export function teamCsv(rows: Founder[]): string {
+  const lines = rows.map((f) => [
+    f.name, f.phone ?? '', f.email, f.game?.businessName ?? '', f.game?.businessType ?? '',
+    istTime(f.firstSeenAt), stagesDone(f), f.district, f.state,
+  ])
+  return '\uFEFF' + [TEAM_CSV_HEADER, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n'
+}

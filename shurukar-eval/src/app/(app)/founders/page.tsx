@@ -4,7 +4,8 @@ import { DecisionChip, SourceChips, TrackText } from '@/components/founders/Chip
 import { loadFounders } from '@/lib/founders/load'
 import { countFounders, filterFounders, parseFounderFilters, type Founder, type FounderFilters } from '@/lib/founders/merge'
 import { formatPhone } from '@/lib/founders/phone'
-import { showAgo, showDate } from '@/lib/founders/format'
+import { showAgo, showDate, showDateTime } from '@/lib/founders/format'
+import { stagesDone } from '@/lib/founders/csv'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,7 +40,9 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
   const page = Math.min(totalPages, Math.max(1, Number.isFinite(pageParam) ? Math.trunc(pageParam) : 1))
   const shown = rows.slice((page - 1) * PER_PAGE, page * PER_PAGE)
   const states = [...new Set(founders.map((f) => f.state).filter(Boolean))].sort((a, b) => a.localeCompare(b))
-  const filtered = Object.values(filters).some((v) => v !== undefined)
+  const team = filters.view === 'team'
+  const filtered = Object.entries(filters).some(([k, v]) => k !== 'view' && v !== undefined)
+  const everyoneHref = team ? '/founders?view=team' : '/founders'
   const csvHref = `/api/founders/export${hrefWith(filters, {}).replace('/founders', '')}`
 
   const tabs: Array<{ label: string; value: FounderFilters['source']; count: number }> = [
@@ -71,6 +74,24 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
             )}
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+        <nav aria-label="How to show founders" className="inline-flex rounded-full border border-line-strong bg-surface p-1 text-sm">
+          {([['Reviewer view', undefined], ['Team view', 'team']] as const).map(([label, v]) => {
+            const active = filters.view === v
+            return (
+              <Link
+                key={label}
+                href={hrefWith(filters, { view: v })}
+                aria-current={active ? 'true' : undefined}
+                className={`rounded-full px-4 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  active ? 'bg-brand text-brand-fg font-semibold' : 'text-ink-2 hover:text-ink'
+                }`}
+              >
+                {label}
+              </Link>
+            )
+          })}
+        </nav>
         <a
           href={csvHref}
           className="inline-flex items-center gap-2 rounded-full bg-accent hover:bg-accent-hover text-white px-5 py-2.5 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
@@ -80,8 +101,10 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
             <polyline points="7 10 12 15 17 10" />
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
-          Download CSV{filtered ? ' (filtered)' : ''}
+          {team ? 'Download team CSV' : 'Download CSV'}
+          {filtered ? ' (filtered)' : ''}
         </a>
+        </div>
       </div>
 
       {!game.ok && (
@@ -132,6 +155,7 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
       <form method="get" action="/founders" className="bg-surface border border-line rounded-card shadow-card p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_repeat(4,minmax(0,1fr))_auto] items-end">
         {filters.source && <input type="hidden" name="source" value={filters.source} />}
         {filters.review && <input type="hidden" name="review" value={filters.review} />}
+        {filters.view && <input type="hidden" name="view" value={filters.view} />}
         <label className="flex flex-col gap-1 text-xs text-ink-2">
           Search
           <input
@@ -157,7 +181,7 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
             Apply
           </button>
           {filtered && (
-            <Link href="/founders" className="h-10 inline-flex items-center rounded-full border border-line-strong px-4 text-sm text-ink-2 hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+            <Link href={everyoneHref} className="h-10 inline-flex items-center rounded-full border border-line-strong px-4 text-sm text-ink-2 hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
               Clear
             </Link>
           )}
@@ -169,7 +193,7 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
           <div className="px-6 py-14 text-center">
             <p className="font-semibold text-ink">No founders match these filters.</p>
             <p className="mt-1 text-sm text-ink-3">
-              Try fewer filters, or <Link href="/founders" className="text-accent underline underline-offset-4">see everyone</Link>.
+              Try fewer filters, or <Link href={everyoneHref} className="text-accent underline underline-offset-4">see everyone</Link>.
             </p>
           </div>
         ) : (
@@ -178,12 +202,26 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
             <ul className="md:hidden divide-y divide-line">
               {shown.map((f, i) => (
                 <li key={f.slug || `${f.name}-${i}`}>
-                  <FounderCard f={f} />
+                  {team ? <TeamCard f={f} /> : <FounderCard f={f} />}
                 </li>
               ))}
             </ul>
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
+                {team ? (
+                  <thead>
+                    <tr className="bg-surface-2 border-b border-line text-ink-3 text-xs font-semibold">
+                      <th scope="col" className="py-3 px-4 min-w-[180px]">Name</th>
+                      <th scope="col" className="py-3 px-3">Number</th>
+                      <th scope="col" className="py-3 px-3">Email</th>
+                      <th scope="col" className="py-3 px-3 min-w-[150px]">Business name</th>
+                      <th scope="col" className="py-3 px-3 min-w-[140px]">Type of business</th>
+                      <th scope="col" className="py-3 px-3" title="The first time they signed up: in the game or on the registration">Signed up</th>
+                      <th scope="col" className="py-3 px-3">Stages completed</th>
+                      <th scope="col" className="py-3 px-4">Place</th>
+                    </tr>
+                  </thead>
+                ) : (
                 <thead>
                   <tr className="bg-surface-2 border-b border-line text-ink-3 text-xs font-semibold">
                     <th scope="col" className="py-3 px-4 min-w-[200px]">Founder</th>
@@ -196,9 +234,10 @@ export default async function FoundersPage(props: { searchParams: Promise<Record
                     <th scope="col" className="py-3 px-4">Review</th>
                   </tr>
                 </thead>
+                )}
                 <tbody className="divide-y divide-line">
                   {shown.map((f, i) => (
-                    <FounderRow key={f.slug || `${f.name}-${i}`} f={f} />
+                    team ? <TeamRow key={f.slug || `${f.name}-${i}`} f={f} /> : <FounderRow key={f.slug || `${f.name}-${i}`} f={f} />
                   ))}
                 </tbody>
               </table>
@@ -360,6 +399,60 @@ function FounderCard({ f }: { f: Founder }) {
           {g.phasesDone != null ? ` · ${g.phasesDone} of ${g.phasesTotal} phases` : ''}
         </p>
       )}
+    </div>
+  )
+}
+
+const Blank = () => <span className="text-ink-3">—</span>
+
+/** The team view: only the eight things the team asked for. */
+function TeamRow({ f }: { f: Founder }) {
+  const g = f.game
+  const stages = stagesDone(f)
+  return (
+    <tr className="hover:bg-surface-2 transition-colors align-top">
+      <td className="py-3 px-4">
+        <FounderName f={f} />
+      </td>
+      <td className="py-3 px-3 font-mono text-ink-2 whitespace-nowrap">{formatPhone(f.phone) || <Blank />}</td>
+      <td className="py-3 px-3 text-ink-2 break-all">{f.email || <Blank />}</td>
+      <td className="py-3 px-3 text-ink">{g?.businessName || <Blank />}</td>
+      <td className="py-3 px-3 text-ink-2">{g?.businessType || <Blank />}</td>
+      <td className="py-3 px-3 text-ink-2 whitespace-nowrap">{showDateTime(f.firstSeenAt) || <Blank />}</td>
+      <td className="py-3 px-3 font-mono text-ink-2 whitespace-nowrap">{stages || <span className="text-ink-3 font-sans">{g ? 'Not started' : 'Not in the game'}</span>}</td>
+      <td className="py-3 px-4 text-ink-2">
+        {f.district || <Blank />}
+        {f.state && <span className="block text-xs text-ink-3">{f.state}</span>}
+      </td>
+    </tr>
+  )
+}
+
+function TeamCard({ f }: { f: Founder }) {
+  const g = f.game
+  const stages = stagesDone(f)
+  const place = [f.district, f.state].filter(Boolean).join(', ')
+  const facts: Array<[string, string]> = [
+    ['Email', f.email],
+    ['Business', [g?.businessName, g?.businessType].filter(Boolean).join(' · ')],
+    ['Signed up', showDateTime(f.firstSeenAt)],
+    ['Stages', stages ? `${stages} completed` : g ? 'Not started' : 'Not in the game'],
+    ['Place', place],
+  ]
+  return (
+    <div className="px-4 py-4 flex flex-col gap-2">
+      <div>
+        <FounderName f={f} />
+        <p className="text-sm text-ink-2 font-mono">{formatPhone(f.phone) || 'No phone'}</p>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        {facts.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-ink-3">{k}</dt>
+            <dd className="text-ink-2 min-w-0 break-words">{v || <Blank />}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   )
 }

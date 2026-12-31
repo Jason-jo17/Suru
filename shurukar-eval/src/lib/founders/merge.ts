@@ -140,6 +140,8 @@ export interface FounderFilters {
   track?: 'A' | 'B' | 'C' | 'none'
   game?: GameFounder['gameStatusKey']
   sort?: 'newest' | 'oldest' | 'name' | 'readiness'
+  /** how the page shows them, not which: 'team' is the eight columns the team asked for */
+  view?: 'team'
 }
 
 const SOURCES = new Set(['both', 'game', 'registration'])
@@ -167,6 +169,7 @@ export function parseFounderFilters(params: Record<string, string | string[] | u
     track: pick('track', TRACKS),
     game: pick('game', GAME_KEYS),
     sort: pick('sort', SORTS),
+    view: one('view') === 'team' ? 'team' : undefined,
   }
 }
 
