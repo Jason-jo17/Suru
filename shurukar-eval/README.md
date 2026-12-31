@@ -65,7 +65,7 @@ overwrite an answered one with an empty one.
 | Q27 / Q36 "help reach customers" | `access_route` | channel options |
 | Q35 competitors | `alternatives_today` | |
 | Q20 / Q29 photos, Q38 deck | `media_links`, `pitch_document` | stored, never sent — Laya reads text only |
-| Phone, email | — | never stored |
+| Phone, email | — | stored apart in `CandidateContact` (E.164, lower-case); never in a dossier or sent to Laya. Read only by the platform export |
 
 Option answers keep only their English half (the form's own label). Language
 is read off the founder's free text, since the form records none.
@@ -150,6 +150,98 @@ and `.gitignore` already excludes it.
 | `AUTH_USERNAME`, `AUTH_PASSWORD`, `AUTH_SECRET` | required in production — see Going live |
 | `LAYA_API_KEY` | your AutoExtract key (`bpl_...`). Server-side only — it is never sent to client code. **Leaving it empty is supported**: the pipeline runs end to end and every candidate lands `unscored`, visible in the UI and still in the human queue. |
 | `LAYA_BASE_URL` | defaults to `https://autoextract.theboringpeople.in/api/laya` |
+| `EXPORT_API_KEY` | optional. Opens the platform export (below) for ShuruKar. 16+ characters (`openssl rand -hex 32`); empty keeps it closed. ShuruKar holds the same value as `SURU_EXPORT_KEY`. |
+
+## Platform export
+
+`GET /api/export/candidates`, header `x-export-key: <EXPORT_API_KEY>`. For the
+ShuruKar platform's onboarding prefill and track recommendation.
+
+| Parameter | |
+|---|---|
+| `since` | ISO 8601. Records changed after it. Default: all |
+| `cursor` | The `next` of the previous page. Takes the place of `since` |
+| `limit` | 1-500, default 500 |
+
+Returns `{ candidates, next, nextSince }`, oldest change first. Follow `next`
+until it is null, then store `nextSince` as the next run's `since`.
+
+- Only registrations with `consentAt` set are exported. The ShuruKar form has
+  no consent question; the programme's rule (2026-12-30) is that a submitted
+  form is the founder's consent. The importer (`src/lib/ingest/consent.ts`)
+  takes, in order: a `consent` / `consent_at` column with a date; else, when
+  the form's Status (or Stage) is "Submitted", its `Submitted at` time, its
+  `Started at` time, or the import time. A form that was not submitted is not
+  exported. A re-import without consent never clears a stored one. To set
+  consent for an existing cohort, re-run `npm run ingest` on the original
+  registration export.
+- A record's `updated_at` moves on re-ingest, a new assessment and a reviewer
+  decision. Its `id` never changes.
+- Each record: `id`, `external_id`, `updated_at`, `consent_at`, `language`,
+  `contact` (`name`, `phone`, `email`, `phone_verified_at`, `email_verified_at`),
+  `answers` (every field id but `name`, null when unanswered), `assessment`
+  (`scenario`, `band`, `labels`, `flags`, `needs_human`, `explanation`,
+  `scored_at`, `distiller_version`, `question_set_version`, or null) and
+  `review` (`decision`, `reviewed_at`, or null). No reviewer notes, dossiers,
+  prompts or scores beyond these.
+- 30 requests a minute per address; 10 wrong keys in 15 minutes locks the
+  address out. Wrong or missing key: 401.
+
+Phone and email are stored only for registrations ingested since contacts were
+kept. To fill them for an existing cohort, re-run `npm run ingest` on the
+original registration CSV: it upserts by registration id and leaves the
+assessments alone.
+
+## All founders (the game and the registration together)
+
+`/founders` is the team's one list: everyone who joined the Runway 36 game and
+everyone in the ShuruKar registration, matched by phone number. It is the page
+reviewers land on after signing in.
+
+- **Live, not copied.** Game founders are read from the game on every page load
+  (`GET /api/runway36/reviewer/founders.json` on the game, with its reviewer
+  code). Nothing from the game is stored here. If the game can't be reached the
+  page says why and still shows every registration.
+- **One row per person.** Phone numbers are read the same way on both sides
+  (10 digits, a leading 0 or 91, spaces and dashes all match `+91XXXXXXXXXX`).
+  Source tabs: In both, Game only, Registration only.
+- **Track.** The game's recommendation when they played (it saw how they
+  played); otherwise the registration's. When the two disagree the row says so.
+- **Reviewing.** Advance, Hold and Needs info, with a note and the reviewer's
+  name (remembered per browser). A founder with a registration keeps the
+  decision on their assessment, as before, so the platform export reads it. A
+  game-only founder's decision is kept by phone number in `FounderReview`.
+- **Founder page** (`/founders/<phone digits>`): the game half (business,
+  progress, readiness, track, what they told the game, the game's notes for
+  reviewers), the registration half with a link to the full assessment, and
+  the decision bar.
+- **CSV.** "Download CSV" exports the list with the filters on screen
+  (`/api/founders/export`, signed-in reviewers only).
+
+Set on the server (Vercel: Project → Settings → Environment Variables):
+
+```
+GAME_API_URL=https://runway36.inunity934.tech
+GAME_REVIEWER_KEY=<the game's REVIEWER_KEY>
+```
+
+The game needs the release with `founders.json` (Runway 36, December 2026).
+The `FounderReview` table is created by `npm run db:push`.
+
+## Track recommendations
+
+The candidates page shows, for the current filters, how many founders the
+programme's recommender puts in Track A (Shuruaat), B (Udaan, with a suggested
+entry lane 1–3) and C (Vistaar), and how many need a person. Each tile filters
+the list; "Download track CSV" exports the same rows
+(`/api/export?…&view=tracks`, reviewer sign-in). The rules are those of the
+evaluation and track recommendation spec, in `src/lib/recommend/track.ts` and
+tested in `test/trackRecommendation.test.ts`. It combines the registration answers (stage, paying customers, team) with the
+scenario Laya scored. The Runway 36 game makes its own recommendation on the
+game's side.
+
+Track C needs proof of revenue, which the registration does not ask for, so no
+one is put in C from the registration alone.
 | `OPENROUTER_API_KEY` | read by nothing yet — see below |
 
 ### Notes on the image

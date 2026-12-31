@@ -2,6 +2,8 @@ import Link from 'next/link'
 import Filters from '@/components/Filters'
 import HeaderStats from '@/components/HeaderStats'
 import CohortIntelligence from '@/components/CohortIntelligence'
+import TrackSummary from '@/components/TrackSummary'
+import { TRACK_INFO } from '@/lib/recommend/track'
 import ScoreButton from '@/components/ScoreButton'
 import { questionSetVersion } from '@/lib/laya/questionSets'
 import { BandChip, FitChip, FlagChip } from '@/components/BandChip'
@@ -11,7 +13,9 @@ import {
   buildCandidateWhere,
   buildOrderBy,
   isAssessmentSort,
+  matchesTrack,
   parseFilters,
+  recommendationFor,
   candidateName,
   personaLabel,
   sortRows,
@@ -36,7 +40,7 @@ export default async function CandidatesPage(props: {
   const perPage = filters.perPage ?? 50
   const assessmentSort = isAssessmentSort(filters.sort)
 
-  const [totalCount, states, districts, blocks, languages, versions] = await Promise.all([
+  const [dbCount, states, districts, blocks, languages, versions] = await Promise.all([
     prisma.candidate.count({ where }),
     prisma.candidate.findMany({ distinct: ['state'], select: { state: true }, orderBy: { state: 'asc' } }),
     prisma.candidate.findMany({ distinct: ['district'], select: { district: true }, orderBy: { district: 'asc' } }),
@@ -49,27 +53,21 @@ export default async function CandidatesPage(props: {
     }),
   ])
 
-  // Fit and confidence sorts live on the assessment relation, which Prisma
-  // cannot order a parent by, so those are sorted in memory over the filtered
-  // set and then paged. Date sorts page in the database as normal.
-  let rows: CandidateRow[]
-  if (assessmentSort) {
-    const all = (await prisma.candidate.findMany({
-      where,
-      include: CANDIDATE_INCLUDE,
-      orderBy: buildOrderBy('date_desc'),
-      take: SORT_SCAN_LIMIT,
-    })) as CandidateRow[]
-    rows = sortRows(all, filters.sort).slice((page - 1) * perPage, page * perPage)
-  } else {
-    rows = (await prisma.candidate.findMany({
-      where,
-      include: CANDIDATE_INCLUDE,
-      orderBy: buildOrderBy(filters.sort),
-      skip: (page - 1) * perPage,
-      take: perPage,
-    })) as CandidateRow[]
-  }
+  // One read of the filtered set (up to SORT_SCAN_LIMIT) feeds the track
+  // summary, the track filter and the fit sorts, which all have to see more than
+  // one page. Fit and confidence sorts live on the assessment relation, which
+  // Prisma cannot order a parent by, so they are applied here too.
+  const all = (await prisma.candidate.findMany({
+    where,
+    include: CANDIDATE_INCLUDE,
+    orderBy: buildOrderBy(assessmentSort ? 'date_desc' : filters.sort),
+    take: SORT_SCAN_LIMIT,
+  })) as CandidateRow[]
+  const recs = new Map(all.map((r) => [r.id, recommendationFor(r)]))
+  let scoped = filters.track ? all.filter((r) => matchesTrack(recs.get(r.id)!, filters.track)) : all
+  if (assessmentSort) scoped = sortRows(scoped, filters.sort)
+  const totalCount = filters.track ? scoped.length : dbCount
+  const rows: CandidateRow[] = scoped.slice((page - 1) * perPage, page * perPage)
 
   const ranks = await withinBandRanks(rows)
   // Seeds the scoring button so its first paint names real numbers. A
@@ -159,6 +157,19 @@ export default async function CandidatesPage(props: {
 
       <ScoreButton initial={scoreCounts} />
 
+      <TrackSummary
+        recs={[...recs.values()]}
+        baseParams={Object.fromEntries(
+          Object.entries(searchParams).flatMap(([k, v]) => {
+            const value = Array.isArray(v) ? v[0] : v
+            return value && k !== 'page' && k !== 'track' ? [[k, value]] : []
+          }),
+        )}
+        activeTrack={filters.track}
+        scanned={all.length}
+        scanLimit={SORT_SCAN_LIMIT}
+      />
+
       <CohortIntelligence />
 
       <Filters
@@ -183,6 +194,7 @@ export default async function CandidatesPage(props: {
                 <th className="py-3 px-3 border-r border-line text-center" title="Founder–Problem · Problem–Solution · Solution–Market">
                   FP · PS · SM
                 </th>
+                <th className="py-3 px-3 border-r border-line" title="Recommended track (a suggestion until a reviewer accepts it)">Track</th>
                 <th className="py-3 px-3 border-r border-line">Band</th>
                 <th className="py-3 px-3 border-r border-line text-center">Conf</th>
                 <th className="py-3 px-3 border-r border-line">Needs</th>
@@ -193,7 +205,7 @@ export default async function CandidatesPage(props: {
             <tbody className="divide-y divide-line">
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="py-10 text-center text-ink-3">
+                  <td colSpan={12} className="py-10 text-center text-ink-3">
                     No candidates match this filter.
                   </td>
                 </tr>
@@ -207,6 +219,7 @@ export default async function CandidatesPage(props: {
                   flags = []
                 }
                 const rank = ranks.get(c.id)
+                const rec = recs.get(c.id)!
                 return (
                   <tr key={c.id} className="hover:bg-surface-2 transition-colors align-middle">
                     <td className="py-3 px-3 text-center text-ink-4 border-r border-line">
@@ -240,6 +253,20 @@ export default async function CandidatesPage(props: {
                         <FitChip score={a?.problemSolution ?? null} label="Problem–Solution" />
                         <FitChip score={a?.solutionMarket ?? null} label="Solution–Market" />
                       </div>
+                    </td>
+                    <td className="py-3 px-3 border-r border-line whitespace-nowrap" title={[...rec.reasons, ...rec.conflicts].join('\n')}>
+                      {rec.track ? (
+                        <span className="font-semibold text-ink">
+                          {rec.track} <span className="font-normal text-ink-3">{TRACK_INFO[rec.track].name}</span>
+                        </span>
+                      ) : (
+                        <span className="text-ink-4">—</span>
+                      )}
+                      <span className="block text-[10px] text-ink-4">
+                        {rec.track ? `${Math.round(rec.confidence * 100)}%` : ''}
+                        {rec.udaanLane ? ` · lane ${rec.udaanLane}` : ''}
+                        {rec.needsHuman ? <span className="text-indigo-700"> · person</span> : null}
+                      </span>
                     </td>
                     <td className="py-3 px-3 border-r border-line">
                       <div className="flex items-center gap-1.5">

@@ -1,28 +1,17 @@
 import Link from 'next/link'
+import { SideNav, TopNav } from '@/components/SideNav'
 
 /** The signed-in shell: ShuruKar navigation beside the reviewer screens. */
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <div className="min-h-screen flex">
       <aside className="hidden md:flex w-60 shrink-0 flex-col bg-brand text-brand-fg sticky top-0 h-screen">
-        <Link href="/candidates" className="px-7 pt-8 pb-10 block">
+        <Link href="/founders" className="px-7 pt-8 pb-10 block">
           <span className="font-display text-[2rem] font-semibold leading-none tracking-tight">
             Shuru Kar
           </span>
         </Link>
-        <nav className="px-4 flex flex-col gap-1 text-[15px]">
-          <Link
-            href="/candidates"
-            className="flex items-center gap-3 rounded-full px-4 py-2.5 bg-white/10 font-medium"
-          >
-            <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-            Candidates
-          </Link>
-        </nav>
+        <SideNav />
         <div className="mt-auto m-4 flex flex-col gap-3">
           <div className="rounded-2xl bg-white/[0.07] p-5 text-sm">
             <p className="font-display text-lg font-semibold leading-tight">Review faster</p>
@@ -47,7 +36,10 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
           </form>
         </div>
       </aside>
-      <main className="flex-1 min-w-0 canvas-wash">{children}</main>
+      <main className="flex-1 min-w-0 canvas-wash">
+        <TopNav />
+        {children}
+      </main>
     </div>
   )
 }

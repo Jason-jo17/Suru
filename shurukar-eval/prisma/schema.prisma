@@ -22,10 +22,29 @@ model Candidate {
   language      String          @default("unknown")
   consentAt     DateTime?
   createdAt     DateTime        @default(now())
+  /// Bumped on re-ingest, a new assessment and a reviewer decision, so the
+  /// platform export can ask for "everything changed since".
+  updatedAt     DateTime        @default(now()) @updatedAt
   responses     RawResponse[]
   dossiers      Dossier[]
   assessments   Assessment[]
   seedBank      SeedBankRecord?
+  contact       CandidateContact?
+
+  @@index([updatedAt, id])
+}
+
+/// How to reach a founder, kept apart from their answers on purpose: nothing
+/// here goes into a dossier or to Laya. Read only by the platform export
+/// (/api/export/candidates), which matches a registration to a ShuruKar account.
+model CandidateContact {
+  candidateId     String    @id
+  phone           String? // E.164, e.g. +919876543210
+  email           String? // lower-case
+  phoneVerifiedAt DateTime? // null: the registration form does not verify
+  emailVerifiedAt DateTime?
+  updatedAt       DateTime  @default(now()) @updatedAt
+  candidate       Candidate @relation(fields: [candidateId], references: [id])
 }
 
 /// Captured for every candidate at ingest, whether or not they are ever
@@ -132,4 +151,19 @@ model Assessment {
   @@index([band])
   @@index([isLatest])
   @@index([band, composite])
+}
+
+/// A reviewer's call on a founder who is only in the Runway 36 game (no
+/// registration here, so no assessment to hold it). Keyed by phone number in
+/// E.164, the key the founders view matches the two sides on. A founder with a
+/// registration keeps their decision on the assessment, where the platform
+/// export reads it.
+model FounderReview {
+  phone      String    @id
+  decision   String? // advance | hold | needs_info | null
+  note       String?
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @default(now()) @updatedAt
 }

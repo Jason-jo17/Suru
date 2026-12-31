@@ -3,6 +3,7 @@ import path from 'path'
 import type {
   Assessment,
   Candidate,
+  CandidateContact,
   Dossier,
   LayaRun,
   RawResponse,
@@ -26,13 +27,15 @@ interface Snapshot {
   exportedAt: string
   candidates: Candidate[]
   rawResponses: RawResponse[]
+  /** Absent in snapshots written before contacts were stored. */
+  contacts?: CandidateContact[]
   seedBankRecords: SeedBankRecord[]
   dossiers: Dossier[]
   layaRuns: LayaRun[]
   assessments: Assessment[]
 }
 
-const DATE_FIELDS = ['createdAt', 'updatedAt', 'consentAt', 'reviewedAt']
+const DATE_FIELDS = ['createdAt', 'updatedAt', 'consentAt', 'reviewedAt', 'phoneVerifiedAt', 'emailVerifiedAt']
 
 /** JSON turned every DateTime into a string; Prisma wants them back as Dates. */
 function revive<T extends object>(rows: T[]): T[] {
@@ -71,10 +74,12 @@ async function main() {
       await tx.dossier.deleteMany()
       await tx.seedBankRecord.deleteMany()
       await tx.rawResponse.deleteMany()
+      await tx.candidateContact.deleteMany()
       await tx.candidate.deleteMany()
 
       await tx.candidate.createMany({ data: revive(snap.candidates) })
       await tx.rawResponse.createMany({ data: revive(snap.rawResponses) })
+      await tx.candidateContact.createMany({ data: revive(snap.contacts ?? []) })
       await tx.seedBankRecord.createMany({ data: revive(snap.seedBankRecords) })
       await tx.dossier.createMany({ data: revive(snap.dossiers) })
       await tx.layaRun.createMany({ data: revive(snap.layaRuns) })

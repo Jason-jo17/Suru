@@ -34,16 +34,20 @@ export async function updateReviewerDecision(
       return { success: false, error: 'No assessment found for this candidate' }
     }
 
-    await prisma.assessment.update({
-      where: { id: assessment.id },
-      data: {
-        reviewerDecision: decision,
-        // An empty note must not wipe one that is already there.
-        reviewerNote: note !== undefined && note.trim() !== '' ? note.trim() : assessment.reviewerNote,
-        reviewedBy: reviewedBy?.trim() || assessment.reviewedBy || 'unattributed',
-        reviewedAt: decision === null ? null : new Date(),
-      },
-    })
+    await prisma.$transaction([
+      prisma.assessment.update({
+        where: { id: assessment.id },
+        data: {
+          reviewerDecision: decision,
+          // An empty note must not wipe one that is already there.
+          reviewerNote: note !== undefined && note.trim() !== '' ? note.trim() : assessment.reviewerNote,
+          reviewedBy: reviewedBy?.trim() || assessment.reviewedBy || 'unattributed',
+          reviewedAt: decision === null ? null : new Date(),
+        },
+      }),
+      // The decision is exported to the platform, so it counts as a change.
+      prisma.candidate.update({ where: { id: candidateId }, data: { updatedAt: new Date() } }),
+    ])
 
     revalidatePath(`/candidates/${candidateId}`)
     revalidatePath('/candidates')

@@ -41,6 +41,8 @@ services:
       AUTH_USERNAME: ${AUTH_USERNAME:-}
       AUTH_PASSWORD: ${AUTH_PASSWORD:-}
       AUTH_SECRET: ${AUTH_SECRET:-}
+      # Key for GET /api/export/candidates (ShuruKar platform prefill). Empty keeps it closed.
+      EXPORT_API_KEY: ${EXPORT_API_KEY:-}
     ports:
       - '${PORT:-3000}:3000'
     healthcheck:

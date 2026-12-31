@@ -59,12 +59,13 @@ export const META_COLUMNS = new Set([
   'consent_at',
   'timestamp',
   '_expected',
-  // Contact details and form bookkeeping. Mapped so the import does not stop on
-  // them, and never stored: nothing about reaching a founder belongs beside
-  // their answers.
+  // Contact details and form bookkeeping. Never stored beside the answers:
+  // phone and email go to CandidateContact (ingest.ts), which only the platform
+  // export reads.
   'contact_phone',
   'contact_email',
   'form_status',
+  'form_stage',
   'started_at',
 ])
 
@@ -175,7 +176,12 @@ const RAW_FIELD_MAP: Record<string, string> = {
   'registration id': 'external_id',
   phone: 'contact_phone',
   email: 'contact_email',
+  // 2026-12 export: the form asks the email again as Q4, beside the account's Email column.
+  'enter your email address': 'contact_email',
   status: 'form_status',
+  // Which screen of the form the founder reached ("Stage 1 — Quick Registration", "Submitted").
+  // Form bookkeeping, not the founder's venture stage (that is Q13, declared_stage).
+  stage: 'form_stage',
   'started at': 'started_at',
   name: 'name',
   'which state are you from': 'state',
@@ -266,7 +272,10 @@ export function extractMeta(record: Record<string, string>): Record<string, stri
   const out: Record<string, string> = {}
   for (const [header, value] of Object.entries(record)) {
     const fieldId = lookupField(header)
-    if (fieldId && META_COLUMNS.has(fieldId)) out[fieldId] = value
+    if (!fieldId || !META_COLUMNS.has(fieldId)) continue
+    // Two columns can carry the same meta field (Email and Q4 email); an empty one never erases a filled one.
+    const v = value == null ? '' : String(value)
+    if (out[fieldId] === undefined || (out[fieldId].trim() === '' && v.trim() !== '')) out[fieldId] = v
   }
   return out
 }
